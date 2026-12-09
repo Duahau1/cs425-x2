@@ -66,25 +66,82 @@ In section 8.3 from the textbook where it talked about uniform identity & TLS Co
 
 _The raw output is in `measurements-laptop.txt`, `measurements-onyx.txt` and `measurements-codespace.txt` (unedited)._
 
-| Vantage point | Commit (`git rev-parse --short HEAD`) | Run date (UTC) | Run time (s) | Failed targets |
-| :------------ | :------------------------------------ | :------------- | :----------- | :------------- |
-| Laptop        | e4c8b93                               | 2026-12-09T00:45:53Z | 89      | 0              |
-| Onyx          | e4c8b93                               | 2026-12-09T00:47:51Z | 125     | 0              |
-| Codespace     | (pending rerun at e4c8b93)            |                |              |                |
+| Vantage point | Commit (`git rev-parse --short HEAD`) | Run date (UTC)       | Run time (s) | Failed targets |
+| :------------ | :------------------------------------ | :------------------- | :----------- | :------------- |
+| Laptop        | e4c8b93                               | 2026-12-09T00:45:53Z | 89           | 0              |
+| Onyx          | e4c8b93                               | 2026-12-09T00:47:51Z | 125          | 0              |
+| Codespace     | 4a86d91                               | 2026-12-09T00:51:38Z | 39           | 0              |
 
 Notes (anything odd during the runs, retries of badssl.com hosts, missing `mtr`, etc.):
 
 - Laptop: Wi-Fi (802.11ax, 5 GHz channel 149, 80 MHz). `mtr` is installed on the Mac (Homebrew) but needs root, and the script may not use `sudo`, so both route sections print mtr's "Failure to open IPv4 sockets" error and the script's "may need sudo; continuing" note.
-- Laptop and Onyx: the files were run more than once, each run replacing the last. An earlier run had a stray `brew: command not found` line in the Linux headers (my script called `brew` without checking it exists). I fixed `measure.sh` (commit `e4c8b93`) and reran every vantage point so all headers show the same commit. The table and submitted files are from these reruns.
+- Laptop and Onyx: the files were run more than once, each run replacing the last. An earlier run had a stray `brew: command not found` line in the Linux headers (my script called `brew` without checking it exists). I fixed `measure.sh` (commit `e4c8b93`) and reran every vantage point so all three headers come from the fixed script. The laptop and Onyx show `e4c8b93`; the Codespace shows `4a86d91`, a later commit that only added result and report files, so the code is identical. The table and submitted files are from these reruns.
 - Retries: on the laptop `expired` and `wrong-host` exited 1 (connection dropped) on the first attempt and 2 on the retry. On Onyx only `wrong-host` did. The other hosts exited 2 directly. `revoked` exited 0 everywhere.
 - Onyx: `mtr` worked without `sudo`.
-- Codespace: `mtr` is not installed, so the route sections print a note. Still to be rerun at `e4c8b93`.
+- Codespace: `mtr` is not installed, so the route sections print a note. None of the badssl.com hosts needed a retry.
 
 ## Task 5 - Analysis
 
 ### Looking back - Chapters 1 through 4
 
 #### 1. Encapsulation
+
+Download: `Packages.gz` from `mirrors.xmission.com`, 13,335,627 bytes, TLS 1.3 `TLS_AES_256_GCM_SHA384`. Laptop link: Wi-Fi. Assumptions: MSS 1,460 bytes, 12 bytes of TCP options, no preamble or inter-frame gap counted.\_
+
+**Facts from my measurements**
+
+| Item                   | Value                                                                                                                       | Where                                                                |
+| :--------------------- | :-------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------- |
+| Laptop link            | Wi-Fi, 802.11ax, 5 GHz channel 149 (80 MHz), transmit rate 648 Mbit/s (MCS 6), signal/noise -62/-89 dBm, WPA2/WPA3 Personal | `measurements-laptop.txt`, header ("laptop link", `system_profiler`) |
+| TLS version and cipher | TLSv1.3, `TLS_AES_256_GCM_SHA384`, key exchange `X25519MLKEM768`                                                            | `measurements-laptop.txt`, `=== handshake utah ===`                  |
+| Utah 4-tuple           | `192.168.12.235:50406 -> 198.60.22.13:443` (curl download, trial 1; `en0` MTU is 1500)                                      | `measurements-laptop.txt`, `=== download utah (trial 1) ===`         |
+| File size              | 13,335,627 bytes, HTTP 200                                                                                                  | same section                                                         |
+
+**Drawing 1 - the link my laptop used (Wi-Fi, 802.11 frame)**
+
+Base on section 7.3 from the text book , below is the stack of headers:
+
+```
++---------------------------------------------------------------------+
+| 802.11 MAC header  26 B (FC 2, Dur 2, Addr1-3 18, Seq 2, QoS 2)     |
+| CCMP header         8 B (WPA2/WPA3 encryption)                      |
+| LLC/SNAP header     8 B (says "this is IPv4")                       |
+| +-----------------------------------------------------------------+ |
+| | IPv4 header 20 B                                                | |
+| | +-------------------------------------------------------------+ | |
+| | | TCP header 20 B + options 12 B = 32 B                       | | |
+| | | +---------------------------------------------------------+ | | |
+| | | | TLS record data 1,448 B                                 | | | |
+| | | |  (header 5 B + type 1 B + GCM tag 16 B per 16 KB record)| | | |
+| | | |  file bytes = 1,446.06 B                                | | | |
+| | | +---------------------------------------------------------+ | | |
+| | +-------------------------------------------------------------+ | |
+| +-----------------------------------------------------------------+ |
+| CCMP MIC            8 B                                             |
+| FCS (CRC-32)        4 B                                             |
++---------------------------------------------------------------------+
+```
+
+Fraction of the bytes on the link that is the file: file bytes / total frame = _ / _ = \_%
+
+**Drawing 2 - the other link (Ethernet frame)**
+
+Base on section 6.4, below is the header stack:
+
+```
++---------------------------------------------------------------------+
+| Preamble + SFD  8 B                                                 |
+| Dest MAC 6 B | Src MAC 6 B | Type 2 B (0x0800 = IPv4)               |
+| +-----------------------------------------------------------------+ |
+| | IPv4 20 B | TCP 32 B | TLS record data 1,448 B (file 1,446.06) | |
+| +-----------------------------------------------------------------+ |
+| CRC 4 B                                                             |
++---------------------------------------------------------------------+
+```
+
+Fraction of the bytes on the link that is the file: file bytes / total frame = _ / _ = \_%
+
+**Comparison and explanation**
 
 #### 2. Counting round trips
 
