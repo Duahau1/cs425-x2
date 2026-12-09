@@ -68,18 +68,17 @@ _The raw output is in `measurements-laptop.txt`, `measurements-onyx.txt` and `me
 
 | Vantage point | Commit (`git rev-parse --short HEAD`) | Run date (UTC) | Run time (s) | Failed targets |
 | :------------ | :------------------------------------ | :------------- | :----------- | :------------- |
-| Laptop        | 67bd42b                               | 2026-12-09T00:18:24Z | 56      | 0              |
-| Onyx          | 1c91764                               | 2026-12-09T00:24:45Z | 146     | 0              |
-| Codespace     | 1fecf86                               | 2026-12-09T00:31:04Z | 53      | 0              |
+| Laptop        | e4c8b93                               | 2026-12-09T00:45:53Z | 89      | 0              |
+| Onyx          | e4c8b93                               | 2026-12-09T00:47:51Z | 125     | 0              |
+| Codespace     | (pending rerun at e4c8b93)            |                |              |                |
 
 Notes (anything odd during the runs, retries of badssl.com hosts, missing `mtr`, etc.):
 
-- Laptop: Wi-Fi (802.11ax, 5 GHz channel 149, 80 MHz, transmit rate 612). `mtr` is installed on the Mac (Homebrew) but needs root, and the script may not use `sudo`, so both route sections print mtr's "Failure to open IPv4 sockets" error and the script's "may need sudo; continuing" note.
-- Laptop: this is the third run of `measure.sh laptop`. Each run replaced the file from the one before it. The first had `untrusted-root.badssl.com` drop the connection twice in a row (exit status 1 on the retry too), and the second ran before `mtr` was installed. The table and the submitted file are from this third run.
-- Laptop: `expired`, `wrong-host` and `self-signed` each exited 1 on the first attempt (connection dropped) and 2 on the retry, as the script is designed to do.
-- Onyx: `mtr` worked without `sudo`. One `badssl.com` host exited 1 on its first attempt and 2 on the retry (the others exited 2 directly).
-- Codespace: `mtr` is not installed, so the route sections print a note.
-- Onyx and Codespace headers show a stray `brew: command not found` line from the script's header (the Mac-only Homebrew OpenSSL check). It is harmless. The code in `tlscheck.c`, `Makefile` and `measure.sh` is identical for all three commits.
+- Laptop: Wi-Fi (802.11ax, 5 GHz channel 149, 80 MHz). `mtr` is installed on the Mac (Homebrew) but needs root, and the script may not use `sudo`, so both route sections print mtr's "Failure to open IPv4 sockets" error and the script's "may need sudo; continuing" note.
+- Laptop and Onyx: the files were run more than once, each run replacing the last. An earlier run had a stray `brew: command not found` line in the Linux headers (my script called `brew` without checking it exists). I fixed `measure.sh` (commit `e4c8b93`) and reran every vantage point so all headers show the same commit. The table and submitted files are from these reruns.
+- Retries: on the laptop `expired` and `wrong-host` exited 1 (connection dropped) on the first attempt and 2 on the retry. On Onyx only `wrong-host` did. The other hosts exited 2 directly. `revoked` exited 0 everywhere.
+- Onyx: `mtr` worked without `sudo`.
+- Codespace: `mtr` is not installed, so the route sections print a note. Still to be rerun at `e4c8b93`.
 
 ## Task 5 - Analysis
 
