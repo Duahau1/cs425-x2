@@ -53,7 +53,7 @@ header() {
   echo "uname     $(uname -a)"
   echo "commit    $(git rev-parse --short HEAD 2>&1)"
   echo "openssl   $(openssl version 2>&1)"
-  if [ -x "$(brew --prefix openssl@3 2>/dev/null)/bin/openssl" ]; then
+  if command -v brew >/dev/null 2>&1 && [ -x "$(brew --prefix openssl@3 2>/dev/null)/bin/openssl" ]; then
     echo "openssl@3 $("$(brew --prefix openssl@3)/bin/openssl" version) (the one tlscheck links against)"
   fi
   echo "curl      $(curl --version)"
