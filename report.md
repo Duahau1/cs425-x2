@@ -165,7 +165,7 @@ The `curl` values are cumulative, so the individual phases are:
 | Japan  |     1 | 1.578 (0.01) | 186.702 (1.04) | 409.191 (2.28) |   202.302 (1.13) |         799.773 (4.46) |  7,830.592 (43.70) |   8,630.365 (48.16) |
 | Japan  |     2 | 2.043 (0.01) | 174.959 (0.98) | 390.639 (2.18) | 1,225.574 (6.84) |      1,793.215 (10.01) | 16,927.465 (94.46) | 18,720.680 (104.47) |
 
-According to chapter 2.2 in the textbook, for a non-persistent HTTP connection, the estimation for retrieving a single base HTML file is: `Total Response Time = $2 \times RTT$ + File Transmission Time`: 1 RTT for TCP setup and 1 RTT for the HTTP
+According to chapter 2.2 in the textbook, for a non-persistent HTTP connection, the estimation for retrieving a single base HTML file is: `Total Response Time = $2 \times RTT$ + File Transmission Time`. 1 RTT for TCP setup and 1 RTT for the HTTP
 request/first response byte.
 **Compared with plain HTTP** (section 2.2)
 
@@ -182,7 +182,7 @@ request/first response byte.
   | curl, trial 1             |      409.2 ms | 2.28 |
   | curl, trial 2             |      390.6 ms | 2.18 |
 
-They differ by only 37.1 ms and 18.5 ms (0.21 and 0.10 RTT), not by a round trip. Both clients get a HelloRetryRequest from JAIST, so both take about 2 RTT
+They differ by only 37.1 ms and 18.5 ms (0.21 and 0.10 RTT), not by a round trip. Both clients get a HelloRetryRequest from JAIST, so both take about 2 RTT.
 
 ### Chapter 5 - The network layer, control plane
 
@@ -343,7 +343,7 @@ Salt Lake City is the nearest mirror to Boise, but the CDN was faster from every
 
 `example.com` did not resolve to one fixed address. Across all measurements,
 two addresses appeared: 104.20.23.154 (in 104.20.16.0/20) and 172.66.147.243
-(in 172.66.144.0/20). The laptop observed only 104.20.23.154, while Onyx and
+(in 172.66.144.0/20). The laptop observed 104.20.23.154, while Onyx and
 Codespace observed both. RIPEstat says AS13335, Cloudflare, announces both.
 
 Using IP-anycast (Section 5.4.4), the CDN assigns the exact same IP address to multiple servers placed in different geographic locations around the world, and each server advertises that IP prefix via BGP. When routers near your Laptop, Onyx, and Codespace receive these multiple BGP advertisements for the same IP, BGP policy and path selection direct each vantage point toward an appropriate nearby CDN edge.
@@ -451,14 +451,6 @@ Throughput = `speed_download` × 8. The RTT is the minimum connect time from `tl
 - If it drops below that, frames queue at the access point and the RTT grows. If the queue overflows, packets are lost.
 - 802.11 retransmissions can hide some losses, but each one adds delay.
 - TCP sees a loss as 3 duplicate ACKs and halves cwnd, or as a timeout and sets cwnd to 1 MSS. With a 179 ms RTT, cwnd takes many RTTs to grow back, so one rate drop can cost seconds.
-
-**What limits Japan: TCP's window and the RTT** (Section 3.7)
-
-- **Congestion window & self-clocking (3.7.1):** A TCP sender limits unacknowledged data to $\text{cwnd}$, yielding a send rate of roughly $\text{cwnd} / \text{RTT}$. Because TCP is _self-clocking_ (increasing $\text{cwnd}$ only as ACKs arrive), a long RTT slows window growth.
-- **Slow start**: Starting at 10 MSS ($14,480\text{ B}$, RFC 6928) and doubling each RTT, sending the 13.34 MB file in slow start takes **10 RTTs** (or **14 RTTs** starting from 1 MSS).
-- **Utah vs. Japan:** Utah finished in **14 RTTs** ($0.762\text{ s} / 54.6\text{ ms}$), staying near slow start. Japan took **44 RTTs** (trial 1) and **94 RTTs** (trial 2) probably because early loss ended slow start—updating $\text{ssthresh} = \text{cwnd} / 2$—and forced linear **congestion avoidance** (+1 MSS per RTT).
-- **In-flight window ($\text{throughput} \times \text{RTT}$):** Japan averaged **277 KB** over a $3.3\times$ longer RTT vs. Utah's **787 KB**.
-- **Vantage points:** Codespace ($106.5\text{ ms}$ RTT) had the highest throughput, while Onyx ($132.2\text{ ms}$) trailed my laptop ($179.2\text{ ms}$)—showing that packet loss and how early it forces an exit from slow start matter alongside RTT.
 
 ### Chapter 8 - Security
 
