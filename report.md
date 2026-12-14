@@ -86,14 +86,14 @@ Notes (anything odd during the runs, retries of badssl.com hosts, missing `mtr`,
 
 #### 1. Encapsulation
 
-Download: `Packages.gz` from `mirrors.xmission.com`, 13,335,627 bytes, TLS 1.3 `TLS_AES_256_GCM_SHA384`. Laptop link: Wi-Fi. Assumptions: MSS 1,460 bytes, 12 bytes of TCP options, no preamble or inter-frame gap counted.\_
+Download: `Packages.gz` from `mirrors.xmission.com`, 13,335,627 bytes, TLS 1.3 `TLS_AES_256_GCM_SHA384`. Laptop link: Wi-Fi. Assumptions: MSS 1,460 bytes, 12 bytes of TCP options, no PHY preamble or inter-frame gap counted (on either link).
 
 - The MSS is 1,460 bytes and the TCP options use 12 bytes, so each full segment carries 1,460 − 12 = **1,448 bytes** of TLS data.
 - The IP packet is 20 + 32 + 1,448 = 1,500 bytes, which is exactly the MTU.
+- A full TLS record is 5 B header + 16,384 B of file + 1 B content type + 16 B GCM tag = 16,406 B. So the file share of the 1,448 B is 1,448 × 16,384 / 16,406 = **1,446.06 B**.
 
   **Drawing 1 - the link my laptop used (Wi-Fi, 802.11 frame)**
-
-Base on figure 7.26 (802.11 frame format) in section 7.3 of the text book , below is the stack of headers with B as bytes:
+  Based on figure 7.26 (802.11 frame format) in section 7.3 of the textbook, below is the stack of headers with B as bytes:
 
 ```
 +---------------------------------------------------------------------+
@@ -116,15 +116,16 @@ Base on figure 7.26 (802.11 frame format) in section 7.3 of the text book , belo
 +---------------------------------------------------------------------+
 ```
 
-Fraction of the bytes on the link that is the file: file bytes / total frame = _ / _ = \_%
+Total frame = 26 + 8 + 8 + 1,500 + 8 + 4 = 1,554 B.
+
+Fraction of the bytes on the link that is the file: 1,446.06 / 1,554 = **93.1%**
 
 **Drawing 2 - the other link (Ethernet frame)**
 
-Base on section 6.4, below is the header stack:
+Based on section 6.4, below is the header stack:
 
 ```
 +---------------------------------------------------------------------+
-| Preamble + SFD  8 B                                                 |
 | Dest MAC 6 B | Src MAC 6 B | Type 2 B (0x0800 = IPv4)               |
 | +-----------------------------------------------------------------+ |
 | | IPv4 20 B | TCP 32 B | TLS record data 1,448 B (file 1,446.06) | |
@@ -133,9 +134,16 @@ Base on section 6.4, below is the header stack:
 +---------------------------------------------------------------------+
 ```
 
-Fraction of the bytes on the link that is the file: file bytes / total frame = _ / _ = \_%
+Total frame = 14 + 1,500 + 4 = 1,518 B.
+
+Fraction of the bytes on the link that is the file: 1,446.06 / 1,518 = **95.3%**
 
 **Comparison and explanation**
+
+- The 802.11 frame carries 36 B more per frame (1,554 vs. 1,518 B). The MAC header is 26 B instead of 14 B (3 addresses and QoS), WPA2/WPA3 adds a 16 B CCMP header and MIC, and the LLC/SNAP header adds 8 B.
+- Below the link layer, the two are identical: IP 20 B, TCP 32 B, and TLS 22 B per 16 KB record.
+- These drawings assume IPv4 (20 B header, 1,500 B MTU). The `xmission.pcap` capture used IPv6 (40 B header), so its full frame was 1,450 B, but the layering is the same.
+- The byte count understates the Wi-Fi cost. 802.11 also spends air time on preambles, gaps, backoff and link-layer ACKs (question 9), which Ethernet does not.
 
 #### 2. Counting round trips
 
@@ -158,32 +166,29 @@ The `curl` values are cumulative, so the individual phases are:
 | Japan  |     2 | 2.043 (0.01) | 174.959 (0.98) | 390.639 (2.18) | 1,225.574 (6.84) |      1,793.215 (10.01) | 16,927.465 (94.46) | 18,720.680 (104.47) |
 
 According to chapter 2.2 in the textbook, for a non-persistent HTTP connection, the estimation for retrieving a single base HTML file is: `Total Response Time = $2 \times RTT$ + File Transmission Time`: 1 RTT for TCP setup and 1 RTT for the HTTP
-request/first response byte. HTTPS adds the TLS handshake, so the Utah
-downloads take about 3.33--3.44 RTTs to reach the first byte. Japan trial
-1 takes 4.46 RTTs, while trial 2 takes 10.01 RTTs because its wait
-for the first byte is unusually long. The complete totals are much larger
-because `Packages.gz` is 13MB and its transfer takes about
-13.6--14.0 RTTs from Utah and 43.7--94.5 RTTs from Japan.
+request/first response byte.
+**Compared with plain HTTP** (section 2.2)
 
-| Tool                      | TLS handshake to Japan |  RTT |
-| :------------------------ | ---------------------: | ---: |
-| `tlscheck` (minimum of 5) |               386.3 ms | 2.15 |
-| curl, trial 1             |               409.2 ms | 2.28 |
-| curl, trial 2             |               390.6 ms | 2.18 |
+- Plain HTTP needs **2 RTT** to the first byte: 1 RTT for the TCP handshake and 1 RTT for the request and the first response byte.
+- HTTPS adds the TLS 1.3 handshake, 1 more RTT, so the expected total is **3 RTT**.
+- Utah took **3.33 to 3.44 RTT**, as expected. DNS was about 0 RTT because the name was cached.
+- Japan trial 1 took **4.46 RTT**. Its TLS phase took 2 RTT instead of 1 because of the HelloRetryRequest (question 11).
+- Japan trial 2 took 10.01 RTT. Its wait for the first byte was 6.84 RTT, which is a slow server reply, not extra round trips of the protocol.
+- The transfer itself adds 13.6 to 14.0 RTT from Utah and 43.7 to 94.5 RTT from Japan (question 10).
 
-For Japan, `curl`'s TLS phase was **409.2 ms** in trial 1 and
-**390.6 ms** in trial 2. `tlscheck` measures only `SSL_connect()` after
-the TCP connection, and reported a Japan handshake minimum of **372.1 ms**
-and median of **386.3 ms**. Thus, curl differs from the `tlscheck` median by
-**22.9 ms** and **4.3 ms**, respectively—only about **0.13 RTT** and
-**0.02 RTT** using the 179.2-ms RTT. Compared with the `tlscheck` minimum,
-the differences are 37.1 ms and 18.5 ms, which is much less than one RTT.
+  | Tool                      | TLS handshake |  RTT |
+  | :------------------------ | ------------: | ---: |
+  | `tlscheck` (minimum of 5) |      372.1 ms | 2.08 |
+  | curl, trial 1             |      409.2 ms | 2.28 |
+  | curl, trial 2             |      390.6 ms | 2.18 |
+
+They differ by only 37.1 ms and 18.5 ms (0.21 and 0.10 RTT), not by a round trip. Both clients get a HelloRetryRequest from JAIST, so both take about 2 RTT
 
 ### Chapter 5 - The network layer, control plane
 
 #### 3. Who owns your addresses
 
-In order to tell which vantage points are behind a NAT, we can compare the interface address which is the address machine itself has and the the public address. In section 4.3.4 in the textbook we know that the NAT replaces the host's private source IP address and source port with the router's own public WAN IP address, which means it the interface address and the public address are different, the we know that certain vantage point is behind a NAT.
+In order to tell which vantage points are behind a NAT, we can compare the interface address, which is the address the machine itself has, and the public address. Section 4.3.4 of the textbook says the NAT replaces the host's private source IP address and source port with the router's own public WAN IP address. So if the interface address and the public address are different, that vantage point is behind a NAT.
 
 | Vantage point | Interface and prefix (header)                   | Public address | AS      | AS name (RIPEstat)              | Announced prefix | Behind NAT? |
 | :------------ | :---------------------------------------------- | :------------- | :------ | :------------------------------ | :--------------- | :---------- |
@@ -198,6 +203,9 @@ In order to tell which vantage points are behind a NAT, we can compare the inter
 | Laptop        | 192.168.12.0/24  | Laptop, Wi-Fi gateway, and local routers through connected/local routes; private and not advertised by BGP.    | 172.56.148.0/23  | Internet routers, advertised globally by AS21928 using BGP.          |
 | Onyx          | 132.178.227.0/25 | Onyx and Boise State internal routers through connected routes and an interior gateway protocol (IGP).         | 132.178.0.0/16   | Internet routers, advertised globally by AS46662 using BGP.          |
 | Codespace     | 10.0.0.0/16      | Codespace and Azure virtual-network routers through cloud/internal routing; private and not advertised by BGP. | 4.144.0.0/12     | Internet routers, advertised globally by Microsoft AS8075 using BGP. |
+
+- **Interface prefix:** an **intra-AS** routing protocol (an IGP such as OSPF, section 5.3) spreads it inside the AS. The private prefixes (192.168/16, 10/8) are never sent outside.
+- **Announced prefix:** the **inter-AS** routing protocol, **BGP** (section 5.4), carries it. eBGP sends it to neighbor ASes, and iBGP spreads it inside each AS. The AS announces one aggregate, not each subnet.
 
 #### 4. The AS path
 
@@ -250,7 +258,7 @@ because several intermediate hops do not return AS information.
 **Inside one AS (the intra-AS protocol picked the path)**
 
 - Utah: AS46662 → AS6461 → AS3356 → AS6315
-  hops 1 to 4 (Boise State), 10 to 11 (Level 3) and 12 to 13 (XMission), and hops 5 (Zayo).
+  hops 1 to 4 (Boise State), hop 5 (Zayo, only one hop seen), hops 10 to 11 (Level 3) and hops 12 to 13 (XMission).
 - Japan: AS46662 → AS46435 → AS11537 → AS7660/AS2907 → AS2500 → AS17932
   hops 1 to 4 (Boise State), 5 to 6 (IRON), 7 to 9 (Internet2), 11 to 14 (WIDE).
 - At each border, BGP picked the next AS. Inside each AS, an IGP such as OSPF or IS-IS likely picked the routers.
@@ -412,7 +420,7 @@ SNR = signal − noise = −62 dBm − (−89 dBm) = **27 dB**. Both are in dBm,
 - **Link-layer ACKs.** A Wi-Fi station cannot reliably detect a collision while transmitting, so the receiver waits a SIFS gap and sends an ACK (or a block ACK) for each frame. Ethernet has no link-layer ACK.
 - **Preamble.** Each frame starts with a PHY preamble sent at a slow, robust rate.
 - **Retransmissions.** A frame lost to noise or a collision is sent again, and the backoff doubles.
-- **Extra header bytes.** In question 1, the 802.11 frame has 1,554 bytes, against 1,526 for Ethernet.
+- **Extra header bytes.** In question 1, the 802.11 frame has 1,554 bytes, against 1,518 for Ethernet.
 - So the 648 Mbit/s is only the rate while one frame's bits are in the air. All the gaps, ACKs and turns come out of that time, so TCP never gets the full transmit rate on Wi-Fi.
 
 #### 10. Is your link the bottleneck?
@@ -425,23 +433,30 @@ Throughput = `speed_download` × 8. The RTT is the minimum connect time from `tl
 | Onyx          | Wired campus     | 131.2 Mbit/s | 126.6 Mbit/s |  9.0 Mbit/s |  4.0 Mbit/s |  41.5 ms |  132.2 ms |
 | Codespace     | Azure            | 258.6 Mbit/s | 251.7 Mbit/s | 17.6 Mbit/s | 27.0 Mbit/s |  30.7 ms |  106.5 ms |
 
-**Utah:** my link was not the bottleneck. 115 Mbit/s is 18% of 648 Mbit/s, and the Codespace got 2.2 times more from the same server. The limit is past my Wi-Fi: my T-Mobile access link, or the path from it.
+- **Utah:** my link was not the bottleneck. 115.3 / 648 = 18% of the link rate, and the Codespace got 2.2 times more from the same server. The limit is past my Wi-Fi.
+- **Japan:** my link was not the bottleneck either. 12.4 / 648 = 2% of the link rate. Every vantage point was slow to Japan.
 
-**Japan:** my link was even less the bottleneck. 12.4 Mbit/s is 2% of the link rate. Every vantage point was slow to Japan, and the two trials differ by 1.5 to 2.3 times.
+**What limits Japan: TCP's window and the RTT** (section 3.7)
 
-**If the Wi-Fi rate dropped during the Japan download (section 7.3):**
+- TCP sends at most one congestion window (cwnd) per RTT, so throughput ≈ cwnd / RTT. cwnd grows only when ACKs come back, so a long RTT also makes it grow slowly.
+- Slow start begins at 10 MSS (14,480 B, RFC 6928) and doubles each RTT. To send 13,335,627 B in slow start only: 14,480 × (2^k − 1) ≥ 13,335,627, so **k = 10 RTT**.
+- Utah from my laptop: 0.762 s / 54.6 ms = **14 RTT**, close to slow start.
+- Japan from my laptop: 7.83 s / 179.2 ms = **44 RTT** (trial 1) and 94 RTT (trial 2). TCP probably left slow start early on a loss and then grew by only 1 MSS per RTT in congestion avoidance. My data does not show the loss directly.
+- Average data in flight = throughput × RTT: Japan 1,545,198 B/s × 0.1792 s = 277 KB; Utah 14,412,079 B/s × 0.0546 s = 787 KB.
+- RTT is not the only factor. The Codespace had the shortest RTT to Japan and the best throughput, but Onyx (132.2 ms) did worse than my laptop (179.2 ms). Loss on each path also matters.
 
-- **Rate adaptation and retries:** As signal quality degrades, 802.11 lowers its PHY modulation/coding rate. Corrupted or unacknowledged frames are retransmitted after SIFS/DIFS waits and contention backoff.
-- **Queueing:** If the reduced Wi-Fi capacity falls below TCP's sending rate, frames accumulate at the access point, increasing delay and possibly causing buffer loss. If link-layer retries recover the frames, TCP may not see a loss; if delay or loss reaches TCP, it can produce duplicate ACKs or a timeout.
-- **TCP recovery:** Duplicate ACKs can trigger fast recovery and reduce `cwnd`; a timeout can reduce `cwnd` to approximately 1 MSS. With a 179 ms RTT, rebuilding the congestion window takes many round trips.
+**If the Wi-Fi rate dropped during the Japan download** (sections 3.7, 7.3)
 
-The Japan results are consistent with RTT-limited TCP growth and possible congestion or loss, but the measurements do not prove that an early loss ended slow start. Starting at 10 MSS and doubling the congestion window each RTT would require about 10 RTTs to cover a 13.34 MB file in ideal slow start; loss, congestion avoidance, and the long RTT can make the actual transfer take much longer.
+- If the new rate stays above what TCP is sending (about 12 Mbit/s), TCP barely notices.
+- If it drops below that, frames queue at the access point and the RTT grows. If the queue overflows, packets are lost.
+- 802.11 retransmissions can hide some losses, but each one adds delay.
+- TCP sees a loss as 3 duplicate ACKs and halves cwnd, or as a timeout and sets cwnd to 1 MSS. With a 179 ms RTT, cwnd takes many RTTs to grow back, so one rate drop can cost seconds.
 
 **What limits Japan: TCP's window and the RTT** (Section 3.7)
 
 - **Congestion window & self-clocking (3.7.1):** A TCP sender limits unacknowledged data to $\text{cwnd}$, yielding a send rate of roughly $\text{cwnd} / \text{RTT}$. Because TCP is _self-clocking_ (increasing $\text{cwnd}$ only as ACKs arrive), a long RTT slows window growth.
 - **Slow start**: Starting at 10 MSS ($14,480\text{ B}$, RFC 6928) and doubling each RTT, sending the 13.34 MB file in slow start takes **10 RTTs** (or **14 RTTs** starting from 1 MSS).
-- **Utah vs. Japan:** Utah finished in **14 RTTs** ($0.762\text{ s} / 54.6\text{ ms}$), staying near slow start. Japan took **44 RTTs** (trial 1) and **94 RTTs** (trial 2) because early loss ended slow start—updating $\text{ssthresh} = \text{cwnd} / 2$—and forced linear **congestion avoidance** (+1 MSS per RTT).
+- **Utah vs. Japan:** Utah finished in **14 RTTs** ($0.762\text{ s} / 54.6\text{ ms}$), staying near slow start. Japan took **44 RTTs** (trial 1) and **94 RTTs** (trial 2) probably because early loss ended slow start—updating $\text{ssthresh} = \text{cwnd} / 2$—and forced linear **congestion avoidance** (+1 MSS per RTT).
 - **In-flight window ($\text{throughput} \times \text{RTT}$):** Japan averaged **277 KB** over a $3.3\times$ longer RTT vs. Utah's **787 KB**.
 - **Vantage points:** Codespace ($106.5\text{ ms}$ RTT) had the highest throughput, while Onyx ($132.2\text{ ms}$) trailed my laptop ($179.2\text{ ms}$)—showing that packet loss and how early it forces an exit from slow start matter alongside RTT.
 
@@ -617,10 +632,9 @@ Vantage point: my **laptop**, behind the T-Mobile Home Internet gateway (NAT). T
 | When                                                                        | 2026-12-09 00:46:54 UTC and 00:47:03 UTC                                                           | No                    |
 | How long                                                                    | 8.63 s and 18.72 s                                                                                 | No                    |
 | How much                                                                    | About 13.3 MB down each time (13,335,627 B of file + about 18 KB of TLS record overhead + headers) | No (the sizes)        |
-| Earlier visits                                                              | 5 `tlscheck` handshakes to the same server a minute before                                         | No                    |
+| Earlier visits                                                              | 5 `tlscheck` handshakes to the same server 30 s before (00:46:24 UTC)                              | No                    |
 | RTT and the HelloRetryRequest                                               | About 179 ms RTT. The ServerHello asked for P-256.                                                 | No                    |
-| Software fingerprint                                                        | Cipher list, groups and extension order in the ClientHello (curl with LibreSSL)                    | No                    |
-| Packet sizes and timing, TCP flags, window sizes, IP TTL                    | All of them                                                                                        | No                    |
+| Fingerprint, packet sizes and timing                                        | ClientHello cipher list, groups and extension order (curl with LibreSSL); TCP flags, windows, TTL  | No                    |
 | URL path `/debian/dists/trixie/main/binary-amd64/Packages.gz`, HTTP headers | –                                                                                                  | **Yes**               |
 | The server's certificate chain                                              | –                                                                                                  | **Yes**               |
 | The file's content                                                          | –                                                                                                  | **Yes**               |
