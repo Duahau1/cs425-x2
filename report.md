@@ -257,6 +257,72 @@ because several intermediate hops do not return AS information.
 
 #### 5. Link state and distance vector by hand
 
+**Link costs** (minimum connect time in ms, rounded half up)
+
+| Link | Measured | Cost | Link | Measured | Cost | Link | Measured | Cost |
+| :--- | -------: | ---: | :--- | -------: | ---: | :--- | -------: | ---: |
+| L–U  |     54.6 |   55 | O–U  |     41.5 |   42 | C–U  |     30.7 |   31 |
+| L–G  |    163.6 |  164 | O–G  |    145.6 |  146 | C–G  |    148.5 |  149 |
+| L–J  |    179.2 |  179 | O–J  |    132.2 |  132 | C–J  |    106.5 |  107 |
+
+```
+         L                  O                  C
+       / | \              / | \              / | \
+   55 / 164 \ 179    42 / 146 \ 132    31 / 149 \ 107
+     U   G   J          U   G   J          U   G   J
+```
+
+U, G and J are the same three nodes in each group. This is nine links in all.
+
+There are no links between two vantage points or between two mirrors.
+
+**Dijkstra from L** (section 5.2.1). Each cell is D(v), p(v). An empty cell means v is already in N'. Bold is the smallest D(v) not yet in N'; that node joins N' in the next step.
+
+| Step | N'     | D(O), p(O) | D(C), p(C) | D(U), p(U) | D(G), p(G) | D(J), p(J) |
+| :--- | :----- | :--------- | :--------- | :--------- | :--------- | :--------- |
+| 0    | L      | ∞          | ∞          | **55, L**  | 164, L     | 179, L     |
+| 1    | LU     | 97, U      | **86, U**  |            | 164, L     | 179, L     |
+| 2    | LUC    | **97, U**  |            |            | 164, L     | 179, L     |
+| 3    | LUCO   |            |            |            | **164, L** | 179, L     |
+| 4    | LUCOG  |            |            |            |            | **179, L** |
+| 5    | LUCOGJ |            |            |            |            |            |
+
+- Step 1: O = 55 + 42 = 97; C = 55 + 31 = 86.
+- Step 2: through C, G = 86 + 149 = 235 > 164 and J = 86 + 107 = 193 > 179. No change.
+- Step 3: through O, G = 97 + 146 = 243 > 164 and J = 97 + 132 = 229 > 179. No change.
+- Result: L reaches U, C and O through U, and reaches G and J directly. The least-cost path L → O is L–U–O, cost 97.
+
+**One round of distance vector at J** (section 5.2.2)
+
+J's own link costs: c(J,L) = 179, c(J,O) = 132, c(J,C) = 107.
+
+Vectors J receives (each neighbor knows only its own links):
+
+| From | to L | to O | to C | to U | to G | to J |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| D_L  |    0 |    ∞ |    ∞ |   55 |  164 |  179 |
+| D_O  |    ∞ |    0 |    ∞ |   42 |  146 |  132 |
+| D_C  |    ∞ |    ∞ |    0 |   31 |  149 |  107 |
+
+Bellman-Ford: D_J(y) = min over v in {L, O, C} of c(J,v) + D_v(y).
+
+| y   | via L           | via O           | via C               | D_J(y) | Next hop |
+| :-- | :-------------- | :-------------- | :------------------ | -----: | :------- |
+| L   | 179 + 0 = 179   | 132 + ∞ = ∞     | 107 + ∞ = ∞         |    179 | L        |
+| O   | 179 + ∞ = ∞     | 132 + 0 = 132   | 107 + ∞ = ∞         |    132 | O        |
+| C   | 179 + ∞ = ∞     | 132 + ∞ = ∞     | 107 + 0 = 107       |    107 | C        |
+| U   | 179 + 55 = 234  | 132 + 42 = 174  | 107 + 31 = **138**  |    138 | C        |
+| G   | 179 + 164 = 343 | 132 + 146 = 278 | 107 + 149 = **256** |    256 | C        |
+| J   | –               | –               | –                   |      0 | –        |
+
+After one round, J learns new routes to U and G, both through C. Its costs to L, O and C stay the same, because no neighbor knows a path to another vantage point yet.
+
+**Why my laptop's traffic to Onyx does not go through Salt Lake City**
+
+- The mirrors are hosts, not routers. A host does not forward datagrams that are not addressed to it.
+- My "links" are not links. Each cost is a whole end-to-end path through many routers.
+- The real path is picked by BGP between ASes: from T-Mobile (AS21928) toward the AS that announces 132.178.0.0/16 (AS46662). Policy decides first: local preference, then the shortest AS path, then hot potato (section 5.4.3). Inside each AS, OSPF picks the routers using link weights that the operator sets, not my RTTs.
+
 #### 6. Near is not fast
 
 | Vantage point | CDN connect min | CDN handshake min | Utah connect min | Utah handshake min | example.com addresses seen            |
@@ -383,18 +449,200 @@ The Japan results are consistent with RTT-limited TCP growth and possible conges
 
 #### 11. The handshake
 
+Ratio = minimum handshake / minimum connect. The connect time is 1 RTT, so the ratio is the handshake in RTTs.
+
+| Target      | Laptop ratio | Laptop group          | Onyx ratio | Onyx group            | Codespace ratio | Codespace group       |
+| :---------- | -----------: | :-------------------- | ---------: | :-------------------- | --------------: | :-------------------- |
+| Boise State |         1.32 | X25519MLKEM768        |       1.26 | x25519                |            1.83 | X25519                |
+| CDN         |         1.17 | X25519MLKEM768        |       1.76 | x25519                |            1.96 | X25519                |
+| Utah        |         1.19 | X25519MLKEM768        |       1.13 | x25519                |            1.14 | X25519                |
+| California  |         1.21 | x25519                |       1.54 | x25519                |            1.28 | X25519                |
+| New York    |         1.07 | X25519MLKEM768        |       1.07 | x25519                |            1.03 | X25519                |
+| Germany     |         1.13 | x25519                |       1.06 | x25519                |            1.04 | X25519                |
+| **Japan**   |     **2.08** | **secp256r1 (P-256)** |   **2.07** | **secp256r1 (P-256)** |        **2.05** | **secp256r1 (P-256)** |
+
+**One RTT or two**
+
+- About one RTT: every target except Japan. The extra time is 2 to 21 ms, which is crypto and server work, not a round trip.
+- Some ratios look high (the CDN from the Codespace is 1.96), but the ratio is not a pure RTT count: it includes one RTT plus cryptographic and server-processing time. Because the Codespace RTT is only 5.0 ms, the 4.8 ms of extra processing makes the ratio look nearly two; it is still far less than another full RTT.
+- About two RTTs: **Japan**, at every vantage point. The extra time is one more full RTT each time (192.9 ≈ 179.2, 141.2 ≈ 132.2, 111.8 ≈ 106.5).
+
+I ran this command:
+
+`"$(brew --prefix openssl@3)/bin/openssl" s_client -connect ftp.jaist.ac.jp:443 -servername ftp.jaist.ac.jp -tls1_3 -trace </dev/null`
+
+The output showed:
+
+```
+ServerHello, Length=84
+Random:
+  gmt_unix_time=0xCF21AD74
+  random_bytes: E59A6111BE1D8C021E65B891C2A211167ABB8C5E079E09E2C8A8339C
+```
+
+The `CF21AD74...` random value is the TLS 1.3 `HelloRetryRequest` marker.
+
+The trace also showed a second `ClientHello`, confirming the retry.
+
+The client offered `X25519MLKEM768` and `X25519` key shares in its first
+`ClientHello`, but JAIST selected `secp256r1` (P-256), for which the
+client had not sent a key share. The server therefore replied with a
+`HelloRetryRequest` asking for a P-256 share. The client sent a second
+`ClientHello` containing that share, so the retry added one RTT. This is
+consistent across all three vantage points: Japan is the only target at
+about two RTTs, and all three measurements report `secp256r1` as the
+selected group.
+
 #### 12. The cipher suite
+
+Connection: laptop → Utah, `TLSv1.3 TLS_AES_256_GCM_SHA384 X25519MLKEM768`.
+
+| Part             | What it is                                                         | What it provides                                                                       |
+| :--------------- | :----------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
+| `TLS_AES_256`    | AES block cipher with a 256-bit key                                | **Confidentiality**: encrypts each record (section 8.2)                                |
+| `GCM`            | Galois/Counter Mode: counter-mode encryption plus a 16-byte tag    | **Integrity**: the tag on each record (an AEAD, section 8.3)                           |
+| `SHA384`         | Hash for HKDF key derivation and the handshake transcript          | Makes the keys, and the Finished messages prove the handshake was not changed          |
+| `X25519MLKEM768` | Key exchange: X25519 elliptic-curve Diffie-Hellman plus ML-KEM-768 | A shared secret that only the two ends know, new for each connection (forward secrecy) |
+
+Authentication is not in the name. In TLS 1.3 the suite names only the record cipher and the hash. The server sends its certificate chain (question 13), then a **CertificateVerify** message. That message is a signature over the whole handshake so far, made with the private key of the certificate.
+XMission's certificate has an RSA key, so the signature is RSA-PSS. My client checks it with the public key in the certificate, and checks the certificate with the chain up to a root it trusts (section 8.3).
+Only the real XMission has the private key, so only it can make that signature. That ties the Diffie-Hellman keys to the name `*.xmission.com`.
+
+- ML-KEM-768 is a post-quantum key encapsulation mechanism (NIST FIPS 203), which protects against **"harvest now, decrypt later"**. Someone can record my encrypted traffic today. If they get a large quantum computer later, Shor's algorithm breaks X25519 and gives them the key.
+- The secret comes from both X25519 and ML-KEM. An attacker must break both, so the connection is at least as strong as plain X25519 today, and stays safe later if ML-KEM holds.
 
 #### 13. Who vouches for whom
 
+**`www.boisestate.edu`: the same chain at all three vantage points**
+
+```
+ chain 0  CN=boise-state.implem-fe4.ps-pantheon.com     (leaf, 89 days)
+             | signed by
+ chain 1  Let's Encrypt YR1                             (intermediate)
+             | signed by
+ chain 2  ISRG Root YR                                  (cross-signed copy)
+             | signed by
+ [store]  ISRG Root X1                                  (not sent; in each machine's trust store)
+```
+
+The `root` line is the same in all three files: "chain 2 is signed by ISRG Root X1".
+
+**A mirror: `mirrors.xmission.com` (Utah)**
+
+```
+ chain 0  CN=*.xmission.com                             (leaf, 198 days)
+             | signed by
+ chain 1  DigiCert Global G2 TLS RSA SHA256 2020 CA1    (intermediate)
+             | signed by
+ [store]  DigiCert Global Root G2                       (not sent)
+```
+
+| Vantage point | Where the Utah chain ends for `tlscheck`                            |
+| :------------ | :------------------------------------------------------------------ |
+| Laptop        | chain 1 is signed by DigiCert Global Root G2                        |
+| Onyx          | **chain 0** is signed by DigiCert Global G2 TLS RSA SHA256 2020 CA1 |
+| Codespace     | chain 1 is signed by DigiCert Global Root G2                        |
+
+**Where each chain ends, and where the last certificate came from**
+
+- The server sent the leaf and its intermediates, but not the trust anchor. Each machine built the chain until it reached a certificate already trusted in the local OpenSSL trust store. Laptop and Codespace anchored the Utah chain at DigiCert Global Root G2; Onyx anchored it at the DigiCert intermediate already in its trust store.
+- Laptop: the store of Homebrew's OpenSSL 3.5 (`cert.pem` in its OPENSSLDIR), built from the Mozilla CA list and the macOS system roots.
+- Onyx: the RHEL system store, `/etc/pki/tls/certs/ca-bundle.crt`, from the `ca-certificates` package (`update-ca-trust`).Onyx's store also holds DigiCert's intermediate CA.
+- Codespace: the Ubuntu system store, `/etc/ssl/certs/`, from the `ca-certificates` package.
+
+I said all three would get the same `www.boisestate.edu` chain. That was right: same leaf, same intermediates, same root. Fastly's anycast may send each vantage point to a different server, but they all use the same certificate.
+
+**Validity of each leaf** (the `valid` line, the same at all three vantage points)
+
+| Target      | Leaf CA                         | Valid in total |
+| :---------- | :------------------------------ | -------------: |
+| Boise State | Let's Encrypt YR1               |        89 days |
+| CDN         | Cloudflare TLS Issuing ECC CA 3 |        90 days |
+| Utah        | DigiCert                        |       198 days |
+| California  | Let's Encrypt YE1               |        89 days |
+| New York    | SSL.com                         |       198 days |
+| Germany     | GEANT / HARICA                  |       198 days |
+| Japan       | Let's Encrypt YE2               |        89 days |
+
+**Why so short on purpose**
+
+- If a private key is stolen, or a certificate is issued by mistake, revocation does not reliably stop it (question 14). A short lifetime is the backstop: the certificate stops working soon anyway.
+- The name-to-key binding is checked again at each renewal, so a domain that changes owner cannot be used for long.
+- It forces automation (ACME). Automated renewal makes it easy to move to new keys and algorithms quickly.
+- The CA/Browser Forum now caps public TLS certificates at 200 days, and plans to go lower. That is why the commercial CAs issue 198 days.
+
 #### 14. Five ways to fail
+
+| Host                        | Exit      | Check failed | Property it protects (section 8.1)                                     | OpenSSL's verdict                            | Agree? |
+| :-------------------------- | :-------- | :----------- | :--------------------------------------------------------------------- | :------------------------------------------- | :----- |
+| `expired.badssl.com`        | 2 / 2 / 2 | dates        | End-point authentication (an old binding may have a leaked key)        | certificate has expired                      | Yes    |
+| `wrong.host.badssl.com`     | 2 / 2 / 2 | name         | End-point authentication (it is a valid certificate, for another name) | hostname mismatch                            | Yes    |
+| `self-signed.badssl.com`    | 2 / 2 / 2 | root         | End-point authentication (nobody I trust vouches for it)               | self-signed certificate                      | Yes    |
+| `untrusted-root.badssl.com` | 2 / 2 / 2 | root         | End-point authentication                                               | self-signed certificate in certificate chain | Yes    |
+| `revoked.badssl.com`        | 0 / 0 / 0 | none         | –                                                                      | ok                                           | Yes    |
+
+- Some hosts first exited 1 (connection dropped) and exited 2 on the retry (Task 4 notes). I used the final status.
+- The links check (message integrity of the certificates) passed for all five.
+- If authentication fails, confidentiality fails too. I could be encrypting to Trudy, and she could read everything.
+- OpenSSL agreed with my four checks every time.
+
+**The one that passed: `revoked.badssl.com`**
+
+- Its certificate is in date, matches the name, and chains to ISRG Root X2. The CA revoked it, but nothing in the certificate shows that.
+- To catch it, `tlscheck` would have to ask the CA. It would read the CRL Distribution Points extension in the leaf, download the CA's certificate revocation list, check the list's signature, and look for the leaf's serial number. The other way is OCSP: ask the CA's responder, or read a stapled OCSP response from the handshake. Let's Encrypt (the CA here) now publishes only CRLs.
+
+**One more check a browser makes: basicConstraints `CA:TRUE`**
+
+- A browser checks that every certificate that signs another one is marked as a CA (`basicConstraints: CA:TRUE`, plus key usage `keyCertSign`).
+- If nobody checked it, Trudy could get a normal leaf certificate for her own domain, which is easy and legal, and use its key to sign a certificate for `www.boisestate.edu`. Every signature would check, the chain would end at a trusted root, and the dates and the name would pass. My four checks would accept it, and she could pretend to be any site.
+- Browsers also check other things: Certificate Transparency SCTs, extended key usage `serverAuth`, and name constraints.
+
+**Why a perfect chain is worth nothing without the root**
+
+- The links check proves only that each certificate was signed by the next one. It does not say who the next one is.
+- Anyone can make a key pair and a self-signed "BadSSL Untrusted Root CA", then sign any certificate they want with it. Trudy can do the same for `www.boisestate.edu`, and her chain will also check perfectly.
+- Trust has to start from a key I got some other way. The trust store comes with my operating system, not from the network. The root check is the only one that ties the chain to that store (section 8.3).
+- Sections: 8.1, 8.3.
 
 #### 15. What the network still sees
 
+Vantage point: my **laptop**, behind the T-Mobile Home Internet gateway (NAT). The person running that network (me at home, and T-Mobile) could still learn this about the Japan download:
+
+| What                                                                        | My numbers                                                                                         | Encrypted by TLS 1.3? |
+| :-------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------- | :-------------------- |
+| Addresses and ports, inside the NAT                                         | 192.168.12.235:50409 → 150.65.7.130:443, and :50410 for trial 2                                    | No                    |
+| Addresses and ports, after the NAT                                          | 172.56.148.69:(port the NAT chose) → 150.65.7.130:443                                              | No                    |
+| Who owns the server                                                         | 150.65.7.130 is in 150.65.0.0/16, AS17932 JAIST (public RIPEstat data)                             | No                    |
+| The site name                                                               | DNS query for `ftp.jaist.ac.jp`, and the SNI `ftp.jaist.ac.jp` in the ClientHello                  | No                    |
+| When                                                                        | 2026-12-09 00:46:54 UTC and 00:47:03 UTC                                                           | No                    |
+| How long                                                                    | 8.63 s and 18.72 s                                                                                 | No                    |
+| How much                                                                    | About 13.3 MB down each time (13,335,627 B of file + about 18 KB of TLS record overhead + headers) | No (the sizes)        |
+| Earlier visits                                                              | 5 `tlscheck` handshakes to the same server a minute before                                         | No                    |
+| RTT and the HelloRetryRequest                                               | About 179 ms RTT. The ServerHello asked for P-256.                                                 | No                    |
+| Software fingerprint                                                        | Cipher list, groups and extension order in the ClientHello (curl with LibreSSL)                    | No                    |
+| Packet sizes and timing, TCP flags, window sizes, IP TTL                    | All of them                                                                                        | No                    |
+| URL path `/debian/dists/trixie/main/binary-amd64/Packages.gz`, HTTP headers | –                                                                                                  | **Yes**               |
+| The server's certificate chain                                              | –                                                                                                  | **Yes**               |
+| The file's content                                                          | –                                                                                                  | **Yes**               |
+
+**What TLS 1.3 encrypts, and why the rest stays in the clear** (section 8.6)
+
+- **Encrypted:** everything after the ServerHello. That is the server's certificate (new in TLS 1.3; TLS 1.2 sent it in the clear), the HTTP request and response, and the file.
+- **Clear: IP and TCP headers.** TLS runs on top of TCP. Every router must read the IP header to forward the packet, and my NAT must read and change the addresses and ports.
+- **Clear: the SNI.** The client sends it before any keys exist. The server needs it to choose which certificate to send, because many sites share one address. Encrypted Client Hello (ECH) can hide it, but the server must support it.
+- **Clear: DNS.** curl used ordinary DNS, which TLS does not cover at all.
+- **Clear: sizes and timing.** The 5-byte record header shows each record's length, and TLS does not pad by default. 13,335,627 bytes is the size of a public file on the mirror, so anyone could look up which file I downloaded.
+- TLS protects what I downloaded and keeps it from being changed. It does not hide that I talked to JAIST, when, or about how much.
+
 ---
 
-## Task 6 - Catch the agent
+## Task 6 - Catch the Agent
 
-- **What the agent said (quote from `session-N.md`):**
-- **How I checked it:**
-- **The correct answer:**
+- **Quote from Agent Session:** While reviewing my answer to Question 15, the agent wrote (`session-3.md`, around line 8558):
+
+  > "The NAT’s external source port was **not measured**, so label it as “NAT-selected, not recorded” rather than implying a known value."
+
+  My report said "172.56.148.69:(port the NAT chose)". The agent called this wording something to "tighten".
+
+- **Verification Method:** I compared the agent's advice with the wording in Task 5, Question 15 and with section 4.3.4 of the textbook. The NAT picks the external source port itself and puts it in its translation table, so a specific port exists for every connection. My measurements on the laptop only saw the inside address and port (`192.168.12.235:50409`), because the NAT rewrites the port after the packet leaves the laptop. The report text "port the NAT chose" says exactly that and does not claim a number.
+- **Explanation & Correct Answer:** The agent mixed up "not known to us" with "not a known value". The external port is a known value: the NAT chose it, and the NAT (and whoever runs it) knows it. I just did not capture it. "(port the NAT chose)" is already accurate and does not imply that I measured it, so it needs no change. Labelling it "NAT-selected, not recorded" would be a different claim, and the existing wording is better. When I pointed this out in `session-3.md` (around line 8569), the agent agreed and kept the original wording.
