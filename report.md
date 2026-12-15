@@ -221,7 +221,7 @@ In order to tell which vantage points are behind a NAT, we can compare the inter
 
 My earlier prediction in Task 3 was **4 ASes** for the Onyx-to-Japan path: Boise State, an
 intermediate commercial/research network, Japan's research network, and
-JAIST. After resolving the `AS???` MTR hops with RIPEstat, the route contains
+JAIST. After resolving the `AS???` MTR hops with RIPEstat. I used curl to ask RIPEstat's network-info endpoint about each hop's IP address. It is the same endpoint measure.sh uses in its "who owns" section , the route contains
 **6 distinct ASes**: AS46662 (Boise State), AS46435 (IRON), AS11537
 (Internet2), the APAN-JP transit AS (RIPEstat reports AS7660 while MTR labels
 the hop AS2907), AS2500 (WIDE), and AS17932 (JAIST). Thus the prediction was
@@ -231,7 +231,7 @@ because several intermediate hops do not return AS information.
 - Utah: AS46662 → AS6461 → AS3356 → AS6315
   hops 1 to 4 (Boise State), hop 5 (Zayo, only one hop seen), hops 10 to 11 (Level 3) and hops 12 to 13 (XMission).
 - Japan: AS46662 → AS46435 → AS11537 → AS7660/AS2907 → AS2500 → AS17932
-  hops 1 to 4 (Boise State), 5 to 6 (IRON), 7 to 9 (Internet2), 10 (ANA-JP), 11 to 14 (WIDE) and 15 (JAIST).
+  hops 1 to 4 (Boise State), 5 to 6 (IRON), 7 to 9 (Internet2), 10 (APAN-JP), 11 to 14 (WIDE) and 15 (JAIST).
 - At each border, BGP picked the next AS. Inside each AS, an IGP such as OSPF or IS-IS likely picked the routers according to section 5.3 and 5.4.
 
 #### 5. Link state and distance vector by hand
@@ -374,7 +374,7 @@ From the header of `measurements-laptop.txt`:
 | Transmit rate     | 648 Mbit/s (MCS 6)              |
 | Security          | WPA2/WPA3 Personal              |
 
-The header values are the ones `system_profiler` reported when the script started. The Utah download ran about a minute later (00:46:52 UTC). 802.11 changes its rate as the signal changes, so 648 Mbit/s is the rate at that moment, not a constant. The header only prints the MCS index, but 648 Mbit/s at MCS 6 and 80 MHz works out to two spatial streams (about 324 Mbit/s per stream).
+The header values are the ones `system_profiler` reported when the script started. The Utah download ran about a minute later (00:46:52 UTC). 802.11 changes its rate as the signal changes, so 648 Mbit/s is the rate at that moment, not a constant. The header only prints the MCS index (6) and the rate (648), and I did not reconcile the two against the 802.11ax rate tables, so I use 648 Mbit/s only as the reported transmit rate.
 
 SNR = signal − noise = −62 dBm − (−89 dBm) = **27 dB**. Both are in dBm, so subtracting them gives the ratio in dB.
 
@@ -385,9 +385,9 @@ SNR = signal − noise = −62 dBm − (−89 dBm) = **27 dB**. Both are in dBm,
 | Utah 1 | 14,041,152 B/s × 8 = 112.3 Mbit/s |    17.3% | 13,335,627 × 8 / 0.762 s = 140.0 Mbit/s        |    21.6% |
 | Utah 2 | 14,412,079 B/s × 8 = 115.3 Mbit/s |    17.8% | 13,335,627 × 8 / 0.743 s = 143.5 Mbit/s        |    22.1% |
 
-I predicted about 50% of the link rate. I got 17 to 22%, so my prediction was wrong. The 648 Mbit/s Wi-Fi rate was probably not what held it back. Onyx is on a wired campus link and got 127 to 131 Mbit/s from the same mirror about the same as the laptop. But the Codespace got 252 to 259 Mbit/s from the same mirror, so the mirror and the path can carry about twice what the laptop got.
+I predicted about 50% of the link rate. I got 17 to 22%, so my prediction was wrong. The 648 Mbit/s Wi-Fi rate was probably not what held it back. Onyx is on a wired campus link and got 127 to 131 Mbit/s from the same mirror, about the same as the laptop. But the Codespace got 252 to 259 Mbit/s from the same mirror, so the mirror and the path can carry about twice what the laptop got.
 
-The likely limit is TCP, not a link. The transfer is also short: 0.74 to 0.76 s, about 14 RTT at 54.6 ms. TCP is still in slow start for part of it and never reaches a steady rate (section 3.7), which lowers the measured speed further. The Codespace has the shortest RTT 30.7ms, so its window grows fastest.
+The likely limit is TCP, not a link. The transfer is also short: 0.74 to 0.76 s, about 14 RTT at 54.6 ms. TCP is still in slow start for part of it and never reaches a steady rate (section 3.7), which lowers the measured speed further. The Codespace has the shortest RTT 30.7 ms, so its window grows fastest.
 
 **What 802.11 spends air time on that switched Ethernet does not** (sections 7.3.1 and 7.3.2)
 
@@ -484,7 +484,7 @@ Connection: laptop → Utah, `TLSv1.3 TLS_AES_256_GCM_SHA384 X25519MLKEM768`.
 | `X25519MLKEM768` | Key exchange: X25519 elliptic-curve Diffie-Hellman plus ML-KEM-768 | A shared secret that only the two ends know, new for each connection (forward secrecy) |
 
 Authentication is not in the name. In TLS 1.3 the suite names only the record cipher and the hash. The server sends its certificate chain, then a CertificateVerify message. That message is a signature over the whole handshake so far, made with the private key of the certificate.
-XMission's certificate has an RSA key, so the signature is RSA-PSS. My client checks it with the public key in the certificate, and checks the certificate with the chain up to a root it trusts (section 8.3).
+XMission's certificate has a RSA key , so the signature is RSA-PSS. My client checks it with the public key in the certificate, and checks the certificate with the chain up to a root it trusts (section 8.3).
 Only the real XMission has the private key, so only it can make that signature. That ties the Diffie-Hellman keys to the name `*.xmission.com`.
 
 - In section 8.2 and 8.6, we know that ML-KEM-768 is a post-quantum key encapsulation mechanism (NIST FIPS 203), which protects against **"harvest now, decrypt later"**. Someone can record my encrypted traffic today. If they get a large quantum computer later, Shor's algorithm breaks X25519 and gives them the key. The secret comes from both X25519 and ML-KEM. An attacker must break both, so the connection is at least as strong as plain X25519 today, and stays safe later if ML-KEM holds.
