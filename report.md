@@ -231,7 +231,7 @@ because several intermediate hops do not return AS information.
 - Utah: AS46662 → AS6461 → AS3356 → AS6315
   hops 1 to 4 (Boise State), hop 5 (Zayo, only one hop seen), hops 10 to 11 (Level 3) and hops 12 to 13 (XMission).
 - Japan: AS46662 → AS46435 → AS11537 → AS7660/AS2907 → AS2500 → AS17932
-  hops 1 to 4 (Boise State), 5 to 6 (IRON), 7 to 9 (Internet2), 11 to 14 (WIDE).
+  hops 1 to 4 (Boise State), 5 to 6 (IRON), 7 to 9 (Internet2), 10 (ANA-JP), 11 to 14 (WIDE) and 15 (JAIST).
 - At each border, BGP picked the next AS. Inside each AS, an IGP such as OSPF or IS-IS likely picked the routers according to section 5.3 and 5.4.
 
 #### 5. Link state and distance vector by hand
@@ -333,10 +333,10 @@ According to section 5.4, there are two reasons that one address can be close to
 
 **One segment of the Japan download (trial 1), sent by my laptop**
 
-| Where                              | Source MAC             | Destination MAC             | Source IP:port                  | Destination IP:port |
-| :--------------------------------- | :--------------------- | :-------------------------- | :------------------------------ | :------------------ |
-| Leaving my laptop                  | 66:f7:47:39:2a:78 (me) | f8:3e:b0:43:ab:02 (gateway) | 192.168.12.235:50409            | 150.65.7.130:443    |
-| Leaving the gateway (first router) | N/A                    | N/A                         | 172.56.148.69:NAT-assigned-port | 150.65.7.130:443    |
+| Where                              | Source MAC                                                       | Destination MAC                                                 | Source IP:port                  | Destination IP:port |
+| :--------------------------------- | :--------------------------------------------------------------- | :-------------------------------------------------------------- | :------------------------------ | :------------------ |
+| Leaving my laptop                  | 66:f7:47:39:2a:78 (me)                                           | f8:3e:b0:43:ab:02 (gateway)                                     | 192.168.12.235:50409            | 150.65.7.130:443    |
+| Leaving the gateway (first router) | Gateway's WAN-side link address which is not visible from laptop | Next-hop router's link address which is not visible from laptop | 172.56.148.69:NAT-assigned-port | 150.65.7.130:443    |
 
 - **Changed:** both MAC addresses. A MAC address is good for one link only. Each router takes the frame apart and builds a new one for the next link, with ARP giving it the next MAC (section 6.4.1 and section 6.4.2).
 - **Changed (because of NAT):** the source IP address and source port. The gateway rewrites them to its public address ( this is a NAT behavior that was mentioned in section 4.3.4).
@@ -359,7 +359,7 @@ second-lowest bit is 1, which means that address is locally administered.
 
 - CRCs (Section 6.2.3) and checksums (Section 6.2.2, along with Sections 3.3.2 and 4.3.1) catch accidental bit flips from random or burst channel noise—such as wireless interference or a bad cable—rather than deliberate tampering, which can still evade detection via recomputed checks or undetected bit errors. Anyone can compute them, because they have no key. Trudy changes a byte, then recomputes the CRC or checksum, and the receiver accepts it.
 - The Wi-Fi MIC is keyed, but only the Wi-Fi network has the key. It ends at the access point, so it protects nothing on the rest of the path.
-- **TLS is the only end-to-end check that would catch Trudy anywhere along the path** . Its tag is a MAC computed with a key that only the server and curl have. The keys are derived from ephemeral Diffie-Hellman during the handshake, so Trudy never sees them. Without the key, she cannot make a valid tag for a changed record, and curl drops the connection. The Wi-Fi CCMP MIC could catch a link-local attacker without the Wi-Fi key, but it protects only the laptop-to-access-point hop.
+- **TLS is the only end-to-end check that would catch Trudy anywhere along the path** Its tag is a MAC computed with a key that only the server and curl have. The keys are derived from ephemeral Diffie-Hellman during the handshake, so Trudy never sees them. Without the key, she cannot make a valid tag for a changed record, and curl drops the connection. The Wi-Fi CCMP MIC could catch a link-local attacker without the Wi-Fi key, but it protects only the laptop-to-access-point hop.
 
 #### 9. Your laptop's link
 
@@ -385,9 +385,9 @@ SNR = signal − noise = −62 dBm − (−89 dBm) = **27 dB**. Both are in dBm,
 | Utah 1 | 14,041,152 B/s × 8 = 112.3 Mbit/s |    17.3% | 13,335,627 × 8 / 0.762 s = 140.0 Mbit/s        |    21.6% |
 | Utah 2 | 14,412,079 B/s × 8 = 115.3 Mbit/s |    17.8% | 13,335,627 × 8 / 0.743 s = 143.5 Mbit/s        |    22.1% |
 
-I predicted about 50% of the link rate. I got 17 to 22% adn my prediction was wrong. The 648 Mbit/s Wi-Fi rate was probably not what held it back. Onyx is on a wired campus link and got 127 to 131 Mbit/s from the same mirror (question 10), about the same as the laptop. But the Codespace got 252 to 259 Mbit/s from the same mirror, so the mirror and the path can carry about twice what the laptop got. So the limit is on my side of the path: most likely the T-Mobile Home Internet access link behind my gateway possibly with Wi-Fi contention.
+I predicted about 50% of the link rate. I got 17 to 22%, so my prediction was wrong. The 648 Mbit/s Wi-Fi rate was probably not what held it back. Onyx is on a wired campus link and got 127 to 131 Mbit/s from the same mirror about the same as the laptop. But the Codespace got 252 to 259 Mbit/s from the same mirror, so the mirror and the path can carry about twice what the laptop got.
 
-The transfer is also short: 0.74 to 0.76 s over a 55 ms RTT. TCP is still in slow start for part of it and never reaches a steady rate (section 3.7), which lowers the measured speed further.
+The likely limit is TCP, not a link. The transfer is also short: 0.74 to 0.76 s, about 14 RTT at 54.6 ms. TCP is still in slow start for part of it and never reaches a steady rate (section 3.7), which lowers the measured speed further. The Codespace has the shortest RTT 30.7ms, so its window grows fastest.
 
 **What 802.11 spends air time on that switched Ethernet does not** (sections 7.3.1 and 7.3.2)
 
@@ -407,7 +407,7 @@ Throughput(Mbit/s) = `speed_download` × 8 . The RTT is the minimum connect time
 | Onyx          | Wired campus | 131.2 Mbit/s | 126.6 Mbit/s |  9.0 Mbit/s |  4.0 Mbit/s |  41.5 ms |  132.2 ms |
 | Codespace     | Azure        | 258.6 Mbit/s | 251.7 Mbit/s | 17.6 Mbit/s | 27.0 Mbit/s |  30.7 ms |  106.5 ms |
 
-- For Utah, the laptop's Wi-Fi link was not the bottleneck. The laptop's best Utah rate was 115.3 Mbit/s, only 18% of its 648 Mbit/s Wi-Fi rate (115.3 / 648). The Codespace got about 2.2 times as much (251.7 Mbit/s) from the same server, so the server and the path can go faster. The limit is on my side of the path, beyond the Wi-Fi hop.
+- For Utah, the laptop's Wi-Fi link was not the bottleneck. The laptop's best Utah rate was 115.3 Mbit/s, only 18% of its 648 Mbit/s Wi-Fi rate (115.3 / 648). The Codespace got about 2.2 times as much (251.7 Mbit/s) from the same server, so the server and the path can go faster. Onyx has 41.5 ms RTT, got about the same as the laptop so the limit is not on the Wifi hop. I suspected that this is TCP slow start over a short transfer.
 - For Japan, the laptop's Wi-Fi link was not the bottleneck either. The laptop's best Japan rate was 12.4 Mbit/s, only 2% of 648 Mbit/s (12.4 / 648). All three vantage points were slow to Japan (4.0 to 27.0 Mbit/s), so the cause is the long path.
 
 **What limits Japan: TCP's window and the RTT** (section 3.7)
@@ -442,7 +442,7 @@ Ratio = minimum handshake / minimum connect. The connect time is 1 RTT, so the r
 | Germany     |         1.13 | x25519                |       1.06 | x25519                |            1.04 | X25519                |
 | **Japan**   |     **2.08** | **secp256r1 (P-256)** |   **2.07** | **secp256r1 (P-256)** |        **2.05** | **secp256r1 (P-256)** |
 
-Every target except Japan have about 1 RTT. The extra time is 2 to 21 ms, which is crypto and server work, not a round trip. Some ratios look high (the CDN from the Codespace is 1.96), but the ratio is not a pure RTT count: it includes one RTT plus cryptographic and server-processing time. Because the Codespace RTT is only 5.0 ms, the 4.8 ms of extra processing makes the ratio look nearly two; it is still far less than another full RTT.
+Every target except Japan has about 1 RTT. The extra time is 2 to 21 ms, which is crypto and server work, not a round trip. Some ratios look high (the CDN from the Codespace is 1.96), but the ratio is not a pure RTT count: it includes one RTT plus cryptographic and server-processing time. Because the Codespace RTT is only 5.0 ms, the 4.8 ms of extra processing makes the ratio look nearly two; it is still far less than another full RTT.
 
 Japan has about 2 RTT at every vantage point. The extra time is one more full RTT each time (192.9 ≈ 179.2, 141.2 ≈ 132.2, 111.8 ≈ 106.5).
 
@@ -463,7 +463,7 @@ The `CF21AD74...` random value is the TLS 1.3 `HelloRetryRequest` marker.
 
 The trace also showed a second `ClientHello`, confirming the retry.
 
-In TLS 1.3 (RFC 8446, Section 8.6.2), a normal handshake takes 1 RTT to negotiate cryptographic parameters and establish a shared ephemeral Master Secret. Here, the client offered `X25519MLKEM768` and `X25519` key shares in its first
+In TLS 1.3 (Section 8.6.2, RFC 8446), a normal handshake takes 1 RTT to negotiate cryptographic parameters and establish a shared ephemeral Master Secret. Here, the client offered `X25519MLKEM768` and `X25519` key shares in its first
 `ClientHello`, but JAIST selected `secp256r1` (P-256), for which the
 client had not sent a key share. The server therefore replied with a
 `HelloRetryRequest` asking for a P-256 share. The client sent a second
@@ -562,7 +562,7 @@ The links check (message integrity of the certificates) passed for all five. If 
 
 `revoked.badssl.com` was the only one that passed because its certificate is in date, matches the name, and chains to ISRG Root X2. The CA revoked it, but nothing in the certificate shows that. Therefore, in order to catch it, `tlscheck` would have to ask the CA. It would read the CRL Distribution Points extension in the leaf, download the CA's certificate revocation list, check the list's signature, and look for the leaf's serial number. The other way is OCSP: ask the CA's responder, or read a stapled OCSP response from the handshake. Let's Encrypt (the CA here) now publishes only CRLs.
 
-A browser checks that every certificate that signs another one is marked as a CA (`basicConstraints: CA:TRUE`, plus key usage `keyCertSign`)this is from a specification rule (RFC 5280). If nobody checked it, one could get a normal leaf certificate for their own domain, which is easy and legal, and use its key to sign a certificate for `www.boisestate.edu`. Every signature would check, the chain would end at a trusted root, and the dates and the name would pass. My four checks would accept it, and one could pretend to be any site. Browsers also check other things: Certificate Transparency SCTs, extended key usage `serverAuth`, and name constraints.
+A browser checks that every certificate that signs another one is marked as a CA (`basicConstraints: CA:TRUE`, plus key usage `keyCertSign`) this is from a specification rule (RFC 5280). If nobody checked it, one could get a normal leaf certificate for their own domain, which is easy and legal, and use its key to sign a certificate for `www.boisestate.edu`. Every signature would check, the chain would end at a trusted root, and the dates and the name would pass. My four checks would accept it, and one could pretend to be any site. Browsers also check other things: Certificate Transparency SCTs, extended key usage `serverAuth`, and name constraints.
 
 There are a few reasons that a perfect chain is worth nothing without the root:
 
